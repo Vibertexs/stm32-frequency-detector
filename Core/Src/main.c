@@ -15,10 +15,12 @@
 #include "main.h"
 
 /* USER CODE BEGIN Includes */
+#include <math.h>
 #include "debug.h"
 #include "microphone.h"
 #include "notes.h"
 #include "lcd.h"
+#include "dotMatrix.h"
 /* USER CODE END Includes */
 
 /* Private function prototypes */
@@ -62,6 +64,17 @@ void contrast_init(void)
     DAC1->CR |= DAC_CR_EN1;
 }
 
+const uint8_t leftArrowPattern[8] = {
+    0x18, 0x3C, 0x5A, 0x99, 0x18, 0x18, 0x18, 0x18
+};
+
+const uint8_t rightArrowPattern[8] = {
+    0x18, 0x18, 0x18, 0x18, 0x99, 0x5A, 0x3C, 0x18
+};
+
+const uint8_t xPattern[8] = {
+    0x81, 0x42, 0x24, 0x18, 0x18, 0x24, 0x42, 0x81
+};
 /* USER CODE END 0 */
 
 int main(void)
@@ -75,8 +88,6 @@ int main(void)
     // Initialize GPIO
     MX_GPIO_Init();
 
-    /* USER CODE BEGIN 2 */
-
     // Initialize UART communication
     debug_init();
 
@@ -88,6 +99,9 @@ int main(void)
 
     // Initialize the LCD
     lcd_init();
+
+    // Initialize the dot matrix display
+    dotMatrix_Init();
 
     // Display startup message
     lcd_clear();
@@ -200,6 +214,25 @@ int main(void)
             lcd_print(note_name);
             lcd_print_uint((uint32_t)octave);
 
+            // Update dot matrix display based on frequency accuracy
+            float hz = detected_frequency / 10.0f;
+
+            if (hz > 0.0f)
+            {
+                // Find the nearest equal-tempered note and its ideal frequency.
+                int32_t midi_note = (int32_t)roundf(
+                    69.0f + 12.0f * log2f(hz / 440.0f));
+                float target_hz = 440.0f * powf(2.0f, (midi_note - 69) / 12.0f);
+                float cents_off = 1200.0f * log2f(hz / target_hz);
+
+                if (cents_off > 5.0f)
+                    dotMatrix_DisplayBitmap(rightArrowPattern); // frequency is high
+                else if (cents_off < -5.0f)
+                    dotMatrix_DisplayBitmap(leftArrowPattern);  // frequency is low
+                else
+                    dotMatrix_DisplayBitmap(xPattern);          // in tune
+            }
+
             // Print detected frequency over UART
             debug_print("Frequency: ");
             debug_print_uint(detected_frequency / 10);
@@ -220,6 +253,9 @@ int main(void)
 
             // Display silence message
             lcd_clear();
+
+            // Clear the dot matrix display
+            dotMatrix_Clear();
 
             lcd_set_cursor(0, 0);
             lcd_print("No sound");
